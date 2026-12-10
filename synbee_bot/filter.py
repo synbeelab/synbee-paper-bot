@@ -1,4 +1,4 @@
-"""Stage 2 LLM relevance filter — Gemini / Anthropic with model fallback chain."""
+"""Stage 2 LLM relevance filter — Claude (default) or Gemini, with a model fallback chain."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from . import claude_llm
 from .models import Paper, Verdict
 
 
@@ -83,6 +84,21 @@ def _record_usage(resp) -> None:
         ))
     except Exception:  # pragma: no cover - accounting must never raise
         pass
+
+
+PLACEHOLDERS = ("{title}", "{journal}", "{year}", "{authors}", "{abstract}")
+
+
+def usage_report() -> str:
+    """One line covering whichever providers actually ran this process."""
+    parts = []
+    gemini = USAGE.total()
+    if gemini.calls:
+        parts.append(f"Gemini {gemini.summary()}")
+    claude = claude_llm.USAGE.total()
+    if claude.calls:
+        parts.append(f"Claude {claude.summary()}")
+    return " ; ".join(parts) or "no LLM calls"
 
 
 def _render_prompt(template: str, paper: Paper) -> str:
@@ -196,28 +212,19 @@ def _filter_with_gemini(paper: Paper, prompt: str, model: str, api_key: str,
 # ---------------------------------------------------------------------------
 def _filter_with_anthropic(paper: Paper, prompt: str, model: str, api_key: str,
                            timeout: int = 30) -> Verdict:
-    try:
-        import anthropic
-    except ImportError:
+    """Single-model Claude call. The fixed rubric before the first placeholder
+    is sent as a cached block; the SDK retries transient errors itself.
+    is_error=True on any failure so the caller can try a fallback model."""
+    rendered = _render_prompt(prompt, paper)
+    prefix, rest = claude_llm.split_cacheable(prompt, rendered, PLACEHOLDERS)
+    text, err = claude_llm.generate(claude_llm.user_content(prefix, rest),
+                                    model, api_key, timeout)
+    if text is None:
+        sys.stderr.write(f"[claude:{model}] failed on {paper.id[:40]}: {err}\n")
         return Verdict(verdict="NO", mission=None, score=0,
-                       one_liner="(anthropic sdk missing)",
-                       one_liner_en="(anthropic sdk missing)",
+                       one_liner=err[:300], one_liner_en="(claude error)",
                        is_error=True, model_used=model)
-    client = anthropic.Anthropic(api_key=api_key, timeout=timeout)
-    full_prompt = _render_prompt(prompt, paper)
-    try:
-        msg = client.messages.create(
-            model=model, max_tokens=400, temperature=0.1,
-            messages=[{"role": "user", "content": full_prompt}],
-        )
-        text = "".join(block.text for block in msg.content if hasattr(block, "text"))
-        return _parse_verdict(text, model_used=model)
-    except Exception as e:
-        sys.stderr.write(f"[anthropic:{model}] error: {type(e).__name__}: {str(e)[:200]}\n")
-        return Verdict(verdict="NO", mission=None, score=0,
-                       one_liner=f"(anthropic error: {e!r})"[:300],
-                       one_liner_en="(anthropic error)",
-                       is_error=True, model_used=model)
+    return _parse_verdict(text, model_used=model)
 
 
 # ---------------------------------------------------------------------------

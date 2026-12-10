@@ -77,7 +77,7 @@ def test_corrections_never_reach_the_filter(tmp_path, monkeypatch):
 
     monkeypatch.setattr(rw, "backfill_abstracts",
                         lambda ps, **kw: ps)
-    monkeypatch.setattr(rw, "filter_batch_offline",
+    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini",
                         lambda ps, **kw: ([], list(ps)))
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: judged.append([p.id for p in ps])
@@ -101,7 +101,7 @@ def test_backfill_runs_after_the_prefilter_and_before_the_filter(tmp_path, monke
         return ps
 
     monkeypatch.setattr(rw, "backfill_abstracts", fake_backfill)
-    monkeypatch.setattr(rw, "filter_batch_offline", lambda ps, **kw: ([], list(ps)))
+    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini", lambda ps, **kw: ([], list(ps)))
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: order.append("filter")
                         or [(p, Verdict("NO", None, 1, "no")) for p in ps])
@@ -124,7 +124,7 @@ def test_batch_verdicts_are_kept_and_only_the_rest_go_interactive(tmp_path, monk
         return done, list(ps[1:])
 
     monkeypatch.setattr(rw, "backfill_abstracts", lambda ps, **kw: ps)
-    monkeypatch.setattr(rw, "filter_batch_offline", fake_batch)
+    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini", fake_batch)
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: interactive.append([p.id for p in ps])
                         or [(p, Verdict("YES", 1, 7, "interactive")) for p in ps])
@@ -151,7 +151,7 @@ def test_batch_is_skipped_when_disabled(tmp_path, monkeypatch):
         return [], list(ps)
 
     monkeypatch.setattr(rw, "backfill_abstracts", lambda ps, **kw: ps)
-    monkeypatch.setattr(rw, "filter_batch_offline", fake_batch)
+    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini", fake_batch)
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: [(p, Verdict("NO", None, 1, "no")) for p in ps])
     _wire(rw, monkeypatch, tmp_path / "seen.db", papers,
@@ -161,7 +161,32 @@ def test_batch_is_skipped_when_disabled(tmp_path, monkeypatch):
     assert not called["batch"]
 
 
-def test_batch_is_skipped_for_a_non_gemini_provider(tmp_path, monkeypatch):
+def test_anthropic_provider_uses_the_claude_batch(tmp_path, monkeypatch):
+    rw = _load_run_weekly()
+    papers = [paper("p0", "Real paper")]
+    called: list[str] = []
+
+    def fake(name):
+        def run(ps, **kw):
+            called.append(name)
+            return [], list(ps)
+        return run
+
+    monkeypatch.setattr(rw, "backfill_abstracts", lambda ps, **kw: ps)
+    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini", fake("gemini"))
+    monkeypatch.setitem(rw.BATCH_FILTERS, "anthropic", fake("anthropic"))
+    monkeypatch.setattr(rw, "filter_batch",
+                        lambda ps, **kw: [(p, Verdict("NO", None, 1, "no")) for p in ps])
+    _wire(rw, monkeypatch, tmp_path / "seen.db", papers,
+          lambda: _cfg(tmp_path / "seen.db", weekly_llm_provider="anthropic",
+                       weekly_llm_model="claude-sonnet-5-5",
+                       anthropic_api_key="k"))
+
+    rw.main()
+    assert called == ["anthropic"]
+
+
+def test_batch_is_skipped_for_a_provider_without_one(tmp_path, monkeypatch):
     rw = _load_run_weekly()
     papers = [paper("p0", "Real paper")]
     called = {"batch": False}
@@ -171,12 +196,13 @@ def test_batch_is_skipped_for_a_non_gemini_provider(tmp_path, monkeypatch):
         return [], list(ps)
 
     monkeypatch.setattr(rw, "backfill_abstracts", lambda ps, **kw: ps)
-    monkeypatch.setattr(rw, "filter_batch_offline", fake_batch)
+    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini", fake_batch)
+    monkeypatch.setitem(rw.BATCH_FILTERS, "anthropic", fake_batch)
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: [(p, Verdict("NO", None, 1, "no")) for p in ps])
     _wire(rw, monkeypatch, tmp_path / "seen.db", papers,
-          lambda: _cfg(tmp_path / "seen.db", weekly_llm_provider="anthropic",
-                       anthropic_api_key="k"))
+          lambda: _cfg(tmp_path / "seen.db", weekly_llm_provider="ollama",
+                       gemini_api_key="k", anthropic_api_key="k"))
 
     rw.main()
-    assert not called["batch"], "the batch path is Gemini-only"
+    assert not called["batch"]

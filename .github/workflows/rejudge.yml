@@ -16,7 +16,7 @@ on:
         required: false
         default: "2026-09-06"
       parallel:
-        description: "Concurrent Gemini calls"
+        description: "Concurrent LLM calls"
         required: false
         default: "8"
       reuse_sample_from_run:
@@ -81,7 +81,7 @@ jobs:
 
       - name: Re-judge with the candidate prompt
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           PYTHONIOENCODING: utf-8
         run: |
           test -f data/seen.db || { echo "❌ no seen.db in cache"; exit 1; }
