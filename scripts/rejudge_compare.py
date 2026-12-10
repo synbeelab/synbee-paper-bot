@@ -30,7 +30,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from synbee_bot.filter import USAGE, filter_batch, load_prompt  # noqa: E402
+from synbee_bot import claude_llm  # noqa: E402
+from synbee_bot.filter import filter_batch, load_prompt, usage_report  # noqa: E402
 from synbee_bot.models import Paper  # noqa: E402
 
 # Sample sizes per stored score. Score 3 is where the near-misses live, so it
@@ -152,8 +153,8 @@ def main() -> int:
                     help="Only replay verdicts recorded on or after this date")
     ap.add_argument("--min-score", type=int, default=6)
     ap.add_argument("--parallel", type=int, default=8)
-    ap.add_argument("--model", default="gemini-2.5-flash")
-    ap.add_argument("--fallback", default="gemini-2.5-flash-lite")
+    ap.add_argument("--model", default="claude-sonnet-5-5")
+    ap.add_argument("--fallback", default="claude-sonnet-5")
     ap.add_argument("--seed", type=int, default=20261014)
     ap.add_argument("--reuse-sample", default="",
                     help="Path to an earlier rejudge_report.json: replay that "
@@ -162,9 +163,11 @@ def main() -> int:
     ap.add_argument("--out", default="rejudge_report.json")
     args = ap.parse_args()
 
-    api_key = os.environ.get("GEMINI_API_KEY", "")
+    provider = "anthropic" if claude_llm.is_claude_model(args.model) else "gemini"
+    key_name = "ANTHROPIC_API_KEY" if provider == "anthropic" else "GEMINI_API_KEY"
+    api_key = os.environ.get(key_name, "")
     if not api_key:
-        sys.stderr.write("GEMINI_API_KEY is not set\n")
+        sys.stderr.write(f"{key_name} is not set\n")
         return 1
 
     conn = sqlite3.connect(args.db)
@@ -203,7 +206,7 @@ def main() -> int:
 
     prompt = load_prompt(ROOT / args.prompt)
     verdicts = filter_batch(
-        papers, prompt=prompt, provider="gemini", model=args.model,
+        papers, prompt=prompt, provider=provider, model=args.model,
         fallback_models=[args.fallback], api_key=api_key,
         parallel=args.parallel,
     )
@@ -248,7 +251,7 @@ def main() -> int:
           f"({reject_rate:.1%})")
     print(f"LOST   {len(lost)} of {len(passes)} stored passes")
     print(f"errors {errors}")
-    print(f"tokens {USAGE.total().summary()}\n")
+    print(f"tokens {usage_report()}\n")
 
     by_journal = collections.Counter(g["journal"] for g in gained)
     print("GAINED by journal:")

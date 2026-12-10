@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from synbee_bot import claude_llm  # noqa: E402
 from synbee_bot.spam_rescue.applicant import (  # noqa: E402
     load_decline_config,
     run_decline,
@@ -60,20 +61,33 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def key_name_for(model: str) -> str:
+    """Env var holding the key for the provider serving `model`."""
+    return "ANTHROPIC_API_KEY" if claude_llm.is_claude_model(model) else "GEMINI_API_KEY"
+
+
+def api_key_for(model: str) -> str:
+    """Raises KeyError when the key is missing, so a misconfigured run fails
+    loudly instead of classifying nothing."""
+    return os.environ[key_name_for(model)]
+
+
 def main() -> int:
     args = parse_args()
     if load_dotenv is not None:
         load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
     missing = [name for name in
-               ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET",
-                "GMAIL_REFRESH_TOKEN", "GEMINI_API_KEY")
+               ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN")
                if not os.environ.get(name)]
+    cfg = load_rescue_config(args.config)
+    key_name = key_name_for(cfg.model)
+    if not os.environ.get(key_name):
+        missing.append(key_name)
     if missing:
         sys.stderr.write(f"missing environment variable(s): {', '.join(missing)}\n")
         return 2
 
-    cfg = load_rescue_config(args.config)
     overrides = {
         name: value for name, value in (
             ("max_messages_per_run", args.max_messages),
@@ -113,7 +127,7 @@ def main() -> int:
 
     try:
         summary = run_rescue(
-            client, cfg, api_key=os.environ["GEMINI_API_KEY"], dry_run=args.dry_run
+            client, cfg, api_key=api_key_for(cfg.model), dry_run=args.dry_run
         )
     except GmailError as exc:
         sys.stderr.write(f"Gmail API error: {exc}\n")
@@ -156,7 +170,7 @@ def main() -> int:
                 raise ValueError("--decline-since needs a UTC offset")
             dcfg = replace(dcfg, start_after=since)
         decline = run_decline(
-            client, dcfg, api_key=os.environ["GEMINI_API_KEY"], dry_run=args.dry_run
+            client, dcfg, api_key=api_key_for(dcfg.model), dry_run=args.dry_run
         )
     except (GmailError, ValueError) as exc:
         sys.stderr.write(f"applicant decline stage failed: {exc}\n")

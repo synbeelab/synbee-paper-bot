@@ -41,8 +41,14 @@ from synbee_bot.config import load_config  # noqa: E402
 from synbee_bot.crossref import SOURCE_NAME as TOC_SOURCE  # noqa: E402
 from synbee_bot.crossref import fetch_toc_sweep, load_toc_config  # noqa: E402
 from synbee_bot.dedup import drop_known_dois, drop_known_titles, merge_by_doi  # noqa: E402
-from synbee_bot.filter import USAGE, filter_batch, load_prompt  # noqa: E402
-from synbee_bot.gemini_batch import filter_batch_offline  # noqa: E402
+from synbee_bot.filter import filter_batch, load_prompt, usage_report  # noqa: E402
+from synbee_bot import claude_batch, gemini_batch  # noqa: E402
+
+# Provider → offline batch filter (same model and prompt, half price).
+BATCH_FILTERS = {
+    "gemini": gemini_batch.filter_batch_offline,
+    "anthropic": claude_batch.filter_batch_offline,
+}
 from synbee_bot.models import Paper, Verdict  # noqa: E402
 from synbee_bot.prefilter import drop_non_articles  # noqa: E402
 from synbee_bot.rejudge import queue_title_only_rejects  # noqa: E402
@@ -251,8 +257,9 @@ def main() -> int:
             # Batch mode is the same model on the same prompt at half price; it
             # only ever hands back papers it did not finish, and those fall
             # through to the interactive path below so the digest still ships.
-            if provider == "gemini" and cfg.weekly_batch_enabled:
-                done, pending = filter_batch_offline(
+            batch_filter = BATCH_FILTERS.get(provider)
+            if batch_filter is not None and cfg.weekly_batch_enabled:
+                done, pending = batch_filter(
                     pending, prompt=prompt, model=cfg.weekly_llm_model,
                     api_key=api_key,
                     deadline_seconds=cfg.weekly_batch_deadline_minutes * 60,
@@ -329,7 +336,7 @@ def main() -> int:
         for p, v in persist:
             db.mark_seen(p, v)
         _log(f"Persisted {len(persist)} verdicts to seen.db")
-        _log(f"Gemini tokens (interactive path only) — {USAGE.total().summary()}")
+        _log(f"LLM tokens (interactive path only) — {usage_report()}")
         # Weekly is where most title-only rejects come from (Cell Press and
         # Trends send Crossref no abstract). The daily run re-checks them.
         # Only daily's backfill can ever recover (and expire) a queued paper;

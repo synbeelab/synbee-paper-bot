@@ -70,9 +70,10 @@ inbox_sweep:
   max_learn_per_run: 20
 
 llm:
-  model: "gemini-2.5-flash"
+  # claude-* → ANTHROPIC_API_KEY, 그 외 → GEMINI_API_KEY (run_spam_rescue.py).
+  model: "claude-sonnet-5-5"
   fallback_models:
-    - "gemini-2.5-flash-lite"
+    - "claude-sonnet-5"
   prompt_path: "config/spam_rescue_prompt.md"
   # Rescue only at this confidence or above. Lower = rescues more, including
   # borderline mail; higher = leaves more in spam. 6 leans toward rescuing,

@@ -1,4 +1,4 @@
-"""Gemini spam/legitimate classification for one spam-folder message."""
+"""Spam/legitimate classification for one spam-folder message (Claude or Gemini)."""
 from __future__ import annotations
 
 import json
@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import claude_llm
 from .gmail import GmailMessage
 
 _BACKOFF_SECONDS = (10, 30, 60)
@@ -82,11 +83,15 @@ def parse_judgment(text: str, *, model_used: str = "") -> Judgment:
 
 def generate_text(prompt: str, model: str, api_key: str,
                   timeout: int) -> tuple[str | None, str]:
-    """One JSON-mode Gemini call with transient retry.
+    """One JSON-reply model call with transient retry.
 
-    Returns (text, "") on success or (None, error description) on failure, so
-    callers with different reply schemas share the retry policy.
+    A `claude-*` model goes through the Anthropic API (claude_llm); anything
+    else is treated as Gemini. Returns (text, "") on success or (None, error
+    description) on failure, so callers with different reply schemas share
+    the retry policy.
     """
+    if claude_llm.is_claude_model(model):
+        return claude_llm.generate_text(prompt, model, api_key, timeout)
     try:
         from google import genai
         from google.genai import types
@@ -129,7 +134,7 @@ def generate_text(prompt: str, model: str, api_key: str,
     return None, f"(gemini error: {type(last_err).__name__}: {str(last_err)[:150]})"
 
 
-def _call_gemini(prompt: str, model: str, api_key: str, timeout: int) -> Judgment:
+def _call_model(prompt: str, model: str, api_key: str, timeout: int) -> Judgment:
     text, err = generate_text(prompt, model, api_key, timeout)
     if text is None:
         return _error(err, model)
@@ -144,7 +149,7 @@ def classify(msg: GmailMessage, template: str, *, model: str,
     chain = [model, *(fallback_models or [])]
     result = _error("(no model attempted)", model)
     for index, candidate in enumerate(chain):
-        result = _call_gemini(prompt, candidate, api_key, timeout)
+        result = _call_model(prompt, candidate, api_key, timeout)
         if not result.is_error:
             return result
         if index < len(chain) - 1:

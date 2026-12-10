@@ -156,7 +156,7 @@ def load_decline_config(path: Path | None = None) -> DeclineConfig:
         prompt_path=PROJECT_ROOT / str(sec.get("prompt_path",
                                                "config/applicant_decline_prompt.md")),
         templates=templates,
-        model=str(sec.get("model", llm.get("model", "gemini-2.5-flash"))),
+        model=str(sec.get("model", llm.get("model", "claude-sonnet-5-5"))),
         fallback_models=[str(m) for m in (sec.get("fallback_models")
                                           or llm.get("fallback_models") or [])],
         min_confidence=int(sec.get("min_confidence", 7)),
