@@ -72,8 +72,7 @@ def api_key_for(model: str) -> str:
     return os.environ[key_name_for(model)]
 
 
-def main() -> int:
-    args = parse_args()
+def _run(args: argparse.Namespace) -> int:
     if load_dotenv is not None:
         load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
@@ -184,6 +183,21 @@ def main() -> int:
         )
         return 1
     return status
+
+
+def usage_line() -> str:
+    """Token line in the same shape run_daily prints, for cost comparison."""
+    return f"LLM tokens — Claude {claude_llm.USAGE.total().summary()}"
+
+
+def main() -> int:
+    args = parse_args()
+    try:
+        return _run(args)
+    finally:
+        # Printed on every exit path, failed runs included: a partial run
+        # still spent tokens.
+        print(usage_line(), flush=True)
 
 
 if __name__ == "__main__":
