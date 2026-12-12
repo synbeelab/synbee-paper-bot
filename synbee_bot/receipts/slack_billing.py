@@ -207,6 +207,8 @@ def _decoded(value: str) -> str:
 
 
 def _html_to_text(fragment: str) -> str:
+    # Comments too: Slack's mail hides an Outlook <style> inside <!--[if mso]>.
+    fragment = re.sub(r"(?s)<!--.*?-->|(?is)<(style|script)[^>]*>.*?</\2>", "", fragment)
     text = re.sub(r"(?i)<br\s*/?>|</div>|</p>|</tr>", "\n", fragment)
     text = html.unescape(re.sub(r"(?s)<[^>]+>", "", text))
     return "\n".join(line.strip() for line in text.splitlines() if line.strip())

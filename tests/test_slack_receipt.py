@@ -24,6 +24,7 @@ ACCT = "acct_1AF7R4Kn8UsRHK5g"
 TOKEN = "live_YWNjdF8xQUY3UjRLbjh-_abc"
 HTML = ("<html><head><style>p{}</style></head><body><h1>모두 준비되었습니다!</h1>"
         f'<a href="https://invoice.stripe.com/i/{ACCT}/{TOKEN}?s=ap">영수증 보기</a>'
+        "<!--[if mso]><style>p { font-family: Arial }</style><![endif]-->"
         "</body></html>")
 SIG = '<div dir="ltr"><b>Dr. Dongsoo Yang</b><div>Associate Professor</div></div>'
 AFTER_MS = int(datetime.fromisoformat("2027-01-09T16:32:00+09:00").timestamp() * 1000)
@@ -131,6 +132,7 @@ def test_draft_forwards_original_with_receipt_and_invoice_and_marks_unread():
     assert "Dr. Dongsoo Yang" in html_part
     assert "Forwarded message" in html_part and "영수증 보기" in html_part
     assert "<style>" not in html_part
+    assert "font-family" not in msg.get_body(("plain",)).get_content()
     assert gmail.modifications == [
         ("m1", ["UNREAD", "L_영수증초안", "L_SlackReceiptChecked"])]
 
