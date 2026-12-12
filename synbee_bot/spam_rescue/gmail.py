@@ -327,6 +327,17 @@ class GmailClient:
             body_text=_extract_body(payload)[:body_chars],
         )
 
+    def get_full(self, message_id: str) -> dict[str, Any]:
+        """The raw `format=full` resource — MIME tree with HTML and parts."""
+        return self._request("GET", f"/messages/{message_id}",
+                             params={"format": "full"})
+
+    def get_attachment(self, message_id: str, attachment_id: str) -> bytes:
+        data = self._request(
+            "GET", f"/messages/{message_id}/attachments/{attachment_id}")
+        padded = data.get("data", "") + "=" * (-len(data.get("data", "")) % 4)
+        return base64.urlsafe_b64decode(padded)
+
     def modify(self, message_id: str, *, add: list[str] | None = None,
                remove: list[str] | None = None) -> None:
         self._request(

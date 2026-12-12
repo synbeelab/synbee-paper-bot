@@ -24,6 +24,10 @@ on:
         description: "Override min confidence to rescue (default 6)"
         required: false
         default: ""
+      receipt_preview:
+        description: "Slack receipt: draft this Gmail message id to yourself (no labels)"
+        required: false
+        default: ""
       decline_since:
         description: "Dry run only: judge inbox applicants since this ISO time (e.g. 2026-09-27T00:00:00+09:00)"
         required: false
@@ -106,6 +110,35 @@ jobs:
             ARGS="$ARGS --decline-since ${{ inputs.decline_since }}"
           fi
           python scripts/run_spam_rescue.py $ARGS 2>&1 | tee data/spam-rescue.log
+          exit "${PIPESTATUS[0]}"
+
+      # Slack 월 구독 결제 메일 → Stripe receipt·invoice를 받아 붙인 전달 "초안".
+      # 발송하지 않는다 — 원 메일을 읽지 않음 + 영수증초안 라벨로 표시해 교수가
+      # 확인 후 직접 보낸다. 위 단계가 실패해도 돈다(if: always()).
+      # 받는 사람·본문은 public repo라 secret으로 둔다.
+      - name: Draft Slack receipt forward
+        if: always()
+        env:
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          SLACK_RECEIPT_TO: ${{ secrets.SLACK_RECEIPT_TO }}
+          SLACK_RECEIPT_BODY: ${{ secrets.SLACK_RECEIPT_BODY }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          RECEIPT_PREVIEW: ${{ inputs.receipt_preview }}
+          PYTHONIOENCODING: "utf-8"
+        run: |
+          mkdir -p data
+          ARGS=()
+          if [ -n "$RECEIPT_PREVIEW" ]; then
+            if ! [[ "$RECEIPT_PREVIEW" =~ ^[0-9a-f]{10,20}$ ]]; then
+              echo "receipt_preview must be a Gmail message id"; exit 1
+            fi
+            ARGS=(--preview "$RECEIPT_PREVIEW")
+          elif [ "$DRY_RUN" = "true" ]; then
+            ARGS=(--dry-run)
+          fi
+          python scripts/run_slack_receipt.py "${ARGS[@]}" 2>&1 | tee -a data/spam-rescue.log
           exit "${PIPESTATUS[0]}"
 
       # 결과 리포트 채널은 두지 않기로 했으므로, 무엇을 왜 옮겼는지 확인할 수 있는
