@@ -120,3 +120,17 @@ limits:
   # Those messages are left unmarked and retried, but a systemic failure
   # (bad key, exhausted quota) should surface as a red run, not a quiet one.
   max_error_ratio: 0.5
+
+# Slack 월 구독 결제 메일 → Stripe receipt·invoice PDF를 붙인 전달 "초안".
+# 발송하지 않는다: 원 메일을 읽지 않음 + drafted_label로 표시해 교수가 확인 후
+# 직접 보낸다. 받는 사람과 본문은 public repo에 둘 수 없어 secret으로 받는다:
+#   SLACK_RECEIPT_TO   — 연구비 담당 선생님 주소
+#   SLACK_RECEIPT_BODY — 인사·청구 과제가 들어간 본문 (서명은 Gmail에서 붙임)
+# (synbee_bot/receipts/slack_billing.py, scripts/run_slack_receipt.py)
+slack_receipt:
+  enabled: true
+  query: 'from:no-reply@slack.com subject:갱신'
+  # 2026-12-09 결제분은 교수가 직접 보냈다(12-12). 그 뒤 메일만 다룬다.
+  start_after: "2026-12-10T00:00:00+09:00"
+  drafted_label: "영수증초안"
+  checked_label: "SlackReceiptChecked"
