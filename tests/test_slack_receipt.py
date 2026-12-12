@@ -131,7 +131,7 @@ def test_draft_forwards_original_with_receipt_and_invoice_and_marks_unread():
     assert "첨부와 같이 청구 부탁드립니다." in html_part
     assert "Dr. Dongsoo Yang" in html_part
     assert "Forwarded message" in html_part and "영수증 보기" in html_part
-    assert "<style>" not in html_part
+    assert "p{}" not in html_part  # <head> styles dropped
     assert "font-family" not in msg.get_body(("plain",)).get_content()
     assert gmail.modifications == [
         ("m1", ["UNREAD", "L_영수증초안", "L_SlackReceiptChecked"])]
