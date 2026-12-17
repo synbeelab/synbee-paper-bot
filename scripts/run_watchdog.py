@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Daily health check of the paper pipelines — see synbee_bot/watchdog.py.
+"""Daily health check of the paper pipelines and the spam-rescue relay — see synbee_bot/watchdog.py.
 
 Env:
   GITHUB_TOKEN, GITHUB_REPOSITORY   GitHub API (actions: write to repair)
@@ -18,6 +18,7 @@ import json
 import os
 import sqlite3
 import sys
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -28,8 +29,9 @@ sys.path.insert(0, str(ROOT))
 
 from synbee_bot.catchup import kst_day  # noqa: E402
 from synbee_bot.watchdog import (  # noqa: E402
-    AUTO_DISABLED, PIPELINES, Report, checked_day, delivery_verdict,
-    find_duplicate_posts, render, silent_feeds, volume_drops,
+    AUTO_DISABLED, PIPELINES, Report, backfill_findings, checked_day,
+    delivery_verdict, find_duplicate_posts, render, silent_feeds,
+    spam_relay_verdict, volume_drops,
 )
 
 API = "https://api.github.com"
@@ -96,6 +98,81 @@ def check_deliveries(repo: str, token: str, db: sqlite3.Connection | None,
             report.notes.append(
                 f"{pipe.workflow_file}: 장기 장애 지속 중 ({verdict.detail}) — "
                 "재실행해도 소용없어 생략. 워터마크가 30일까지 창을 넓혀 회수함")
+
+
+ACTIVE = ("in_progress", "queued", "waiting", "pending", "requested")
+
+
+def check_spam_relay(repo: str, token: str, report: Report, *,
+                     now: datetime, dry_run: bool) -> None:
+    """spam-relay.yml must keep spam-rescue running every 20 minutes."""
+    rescue = _gh("GET", f"/repos/{repo}/actions/workflows/spam-rescue.yml/runs"
+                        "?per_page=100", token)["workflow_runs"]
+    relays = _gh("GET", f"/repos/{repo}/actions/workflows/spam-relay.yml/runs"
+                        "?per_page=5", token)["workflow_runs"]
+    verdict = spam_relay_verdict(
+        [(_ts(r["created_at"]), r.get("conclusion")) for r in rescue],
+        relay_active=any(r.get("status") in ACTIVE for r in relays), now=now)
+    if verdict.status == "ok":
+        report.notes.append(f"스팸 구제 릴레이 정상 ({verdict.detail})")
+    elif verdict.status == "failing":
+        report.problems.append(f"스팸 구제 실패 반복: {verdict.detail} — 로그 확인 필요")
+    elif verdict.should_restart and not dry_run:
+        _gh("POST", f"/repos/{repo}/actions/workflows/spam-relay.yml/dispatches",
+            token, {"ref": "main"})
+        report.actions.append(f"스팸 구제 릴레이 멈춤 ({verdict.detail}) → 릴레이 재시작 dispatch함")
+    elif verdict.should_restart:
+        report.problems.append(f"스팸 구제 릴레이 멈춤 ({verdict.detail}) — dry-run")
+    else:
+        report.problems.append(
+            f"스팸 구제 릴레이 멈춤 ({verdict.detail}) — 릴레이 run이 대기/실행 중인데 "
+            "스팸 구제가 안 돌고 있음. Actions에서 spam-relay 확인 필요")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # noqa: ANN002, ANN003
+        return None
+
+
+def _job_log(repo: str, token: str, job_id: int) -> str:
+    """Plain-text log of one job. GitHub answers with a redirect to a signed
+    URL, which must be fetched WITHOUT our Authorization header."""
+    req = urllib.request.Request(
+        f"{API}/repos/{repo}/actions/jobs/{job_id}/logs",
+        headers={"Accept": "application/vnd.github+json",
+                 "Authorization": f"Bearer {token}",
+                 "User-Agent": "synbee-paper-bot-watchdog"})
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=30) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        location = e.headers.get("Location") if e.code in (301, 302, 303, 307) else None
+        if not location:
+            raise
+    with urllib.request.urlopen(location, timeout=60) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def check_abstract_backfill(repo: str, token: str, report: Report, *,
+                            now: datetime) -> None:
+    """Read today's delivering daily run: did both abstract sources fail?"""
+    pipe = next(p for p in PIPELINES if p.workflow_file == "daily.yml")
+    runs = _gh("GET", f"/repos/{repo}/actions/workflows/daily.yml/runs?per_page=20",
+               token)["workflow_runs"]
+    today = checked_day(now)
+    for run in runs:  # newest first
+        if run.get("conclusion") != "success" or kst_day(_ts(run["created_at"])) != today:
+            continue
+        jobs = _gh("GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs", token)["jobs"]
+        work = next((j for j in jobs if j["name"] == pipe.work_job
+                     and j.get("conclusion") == "success"), None)
+        if work is None:
+            continue  # guard skipped this one; an earlier run delivered
+        problems, notes = backfill_findings(_job_log(repo, token, work["id"]))
+        report.problems += problems
+        report.notes += notes
+        return
+    report.notes.append("초록 백필: 오늘 배달한 daily 실행이 없어 점검 생략")
 
 
 #: How far back the content checks read. silent_feeds needs a few cycles of a
@@ -192,6 +269,10 @@ def main() -> int:
                                                 now=now, dry_run=dry_run)),
         ("content", lambda: check_content(db, report, day=checked_day(now),
                                           min_score=min_score)),
+        ("spam_relay", lambda: check_spam_relay(repo, token, report,
+                                                now=now, dry_run=dry_run)),
+        ("abstract_backfill", lambda: check_abstract_backfill(repo, token, report,
+                                                              now=now)),
     ):
         try:
             check()
