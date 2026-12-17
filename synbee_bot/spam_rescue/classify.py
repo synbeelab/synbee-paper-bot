@@ -1,18 +1,14 @@
-"""Spam/legitimate classification for one spam-folder message (Claude or Gemini)."""
+"""Spam/legitimate classification for one spam-folder message (Claude)."""
 from __future__ import annotations
 
 import json
 import re
 import sys
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from .. import claude_llm
 from .gmail import GmailMessage
-
-_BACKOFF_SECONDS = (10, 30, 60)
-
 
 @dataclass(frozen=True)
 class Judgment:
@@ -83,55 +79,15 @@ def parse_judgment(text: str, *, model_used: str = "") -> Judgment:
 
 def generate_text(prompt: str, model: str, api_key: str,
                   timeout: int) -> tuple[str | None, str]:
-    """One JSON-reply model call with transient retry.
+    """One JSON-reply Claude call (the SDK retries transient errors).
 
-    A `claude-*` model goes through the Anthropic API (claude_llm); anything
-    else is treated as Gemini. Returns (text, "") on success or (None, error
-    description) on failure, so callers with different reply schemas share
-    the retry policy.
+    Returns (text, "") on success or (None, error description) on failure, so
+    callers with different reply schemas share one path. A non-Claude model
+    name is a configuration error and fails the call rather than guessing.
     """
-    if claude_llm.is_claude_model(model):
-        return claude_llm.generate_text(prompt, model, api_key, timeout)
-    try:
-        from google import genai
-        from google.genai import types
-    except ImportError:
-        return None, "(google-genai not installed)"
-
-    client = genai.Client(
-        api_key=api_key,
-        # google-genai 3.0 switched the Developer API default to v1, which rejects
-        # response_mime_type JSON mode. Pin v1beta (the 2.x default).
-        http_options=types.HttpOptions(timeout=timeout * 1000, api_version="v1beta"),  # ms
-    )
-    last_err: Exception | None = None
-    for attempt in range(len(_BACKOFF_SECONDS) + 1):
-        try:
-            resp = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.0,
-                ),
-            )
-            return resp.text or "", ""
-        except Exception as exc:  # SDK raises a wide range of transport errors
-            last_err = exc
-            err = str(exc)
-            if "FreeTier" in err or "PerDay" in err:
-                sys.stderr.write(f"[gemini:{model}] daily quota exhausted\n")
-                break
-            transient = any(code in err for code in
-                            ("429", "RESOURCE_EXHAUSTED", "500", "INTERNAL",
-                             "503", "UNAVAILABLE", "504", "DEADLINE_EXCEEDED"))
-            if transient and attempt < len(_BACKOFF_SECONDS):
-                wait = _BACKOFF_SECONDS[attempt]
-                sys.stderr.write(f"[gemini:{model}] transient error; retry in {wait}s\n")
-                time.sleep(wait)
-                continue
-            break
-    return None, f"(gemini error: {type(last_err).__name__}: {str(last_err)[:150]})"
+    if not claude_llm.is_claude_model(model):
+        return None, f"(unsupported model {model!r}: only claude-* models are wired)"
+    return claude_llm.generate_text(prompt, model, api_key, timeout)
 
 
 def _call_model(prompt: str, model: str, api_key: str, timeout: int) -> Judgment:

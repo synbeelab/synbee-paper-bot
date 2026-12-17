@@ -379,7 +379,7 @@ def test_dry_run_changes_nothing(monkeypatch, cfg):
 
 def test_model_failure_leaves_message_untouched(monkeypatch, cfg):
     client = FakeGmail([make_message("a")])
-    monkeypatch.setattr(mod, "generate_text", lambda *a: (None, "(gemini error)"))
+    monkeypatch.setattr(mod, "generate_text", lambda *a: (None, "(model error)"))
 
     summary = run_decline(client, cfg, api_key="k")
 

@@ -83,7 +83,7 @@ def spam_verdict() -> Judgment:
 
 def error_verdict() -> Judgment:
     return Judgment(verdict="SPAM", category="other", confidence=0,
-                    reason="(gemini error)", model_used="stub", is_error=True)
+                    reason="(model error)", model_used="stub", is_error=True)
 
 
 def test_rescued_mail_leaves_spam_and_gains_inbox_and_safe_label(monkeypatch, cfg):

@@ -1,6 +1,6 @@
 """Stage 2 filter over the Claude Message Batches API — same verdicts, half the price.
 
-Same contract as gemini_batch.filter_batch_offline: identical model, prompt and
+Same contract as the old Gemini batch path: identical model, prompt and
 effort as the interactive path, billed at 50%, with latency as the only cost.
 The weekly digest has latency to spare.
 

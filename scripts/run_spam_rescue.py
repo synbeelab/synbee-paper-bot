@@ -63,7 +63,7 @@ def parse_args() -> argparse.Namespace:
 
 def key_name_for(model: str) -> str:
     """Env var holding the key for the provider serving `model`."""
-    return "ANTHROPIC_API_KEY" if claude_llm.is_claude_model(model) else "GEMINI_API_KEY"
+    return "ANTHROPIC_API_KEY"
 
 
 def api_key_for(model: str) -> str:

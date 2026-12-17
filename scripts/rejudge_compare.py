@@ -163,8 +163,11 @@ def main() -> int:
     ap.add_argument("--out", default="rejudge_report.json")
     args = ap.parse_args()
 
-    provider = "anthropic" if claude_llm.is_claude_model(args.model) else "gemini"
-    key_name = "ANTHROPIC_API_KEY" if provider == "anthropic" else "GEMINI_API_KEY"
+    if not claude_llm.is_claude_model(args.model):
+        sys.stderr.write(f"only claude-* models are supported, got {args.model!r}\n")
+        return 1
+    provider = "anthropic"
+    key_name = "ANTHROPIC_API_KEY"
     api_key = os.environ.get(key_name, "")
     if not api_key:
         sys.stderr.write(f"{key_name} is not set\n")

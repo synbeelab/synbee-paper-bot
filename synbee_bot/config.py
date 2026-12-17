@@ -14,6 +14,23 @@ except ImportError:
     _HAS_DOTENV = False
 
 
+SUPPORTED_PROVIDERS = ("anthropic",)
+
+
+def _provider(section: dict, where: str) -> str:
+    """Fail at load time on a provider whose code path no longer exists.
+
+    Gemini was removed after the 2026-12 Claude migration. A stale local
+    config.yml still saying "gemini" must stop the run loudly here; letting it
+    through would turn every paper into a filter error verdict instead.
+    """
+    provider = str(section.get("provider", "anthropic"))
+    if provider not in SUPPORTED_PROVIDERS:
+        raise ValueError(f"{where}.provider={provider!r} is not supported "
+                         f"(use one of {SUPPORTED_PROVIDERS}; Gemini was removed)")
+    return provider
+
+
 def _optional_cap(value: object) -> int | None:
     """Parse a post-count cap. null / absent / 0 / negative all mean "no cap".
 
@@ -93,7 +110,6 @@ class Config:
     wiki_vault_raw_dir: Path          # local raw/ directory for process_wiki_queue.py
 
     # Secrets
-    gemini_api_key: str
     anthropic_api_key: str
     ncbi_api_key: str
     ncbi_email: str
@@ -143,7 +159,7 @@ def load_config(config_path: Path | None = None) -> Config:
         rss_since_days=int(rss.get("since_days", 1)),
         max_since_days=int(sources.get("max_since_days", 30)),
         llm_enabled=bool(llm.get("enabled", True)),
-        llm_provider=str(llm.get("provider", "anthropic")),
+        llm_provider=_provider(llm, "llm_filter"),
         llm_model=str(llm.get("model", "claude-sonnet-5-5")),
         llm_fallback_models=[str(m) for m in (llm.get("fallback_models") or [])],
         llm_prompt_path=PROJECT_ROOT / str(llm.get("prompt_path", "config/filter_prompt.md")),
@@ -168,7 +184,7 @@ def load_config(config_path: Path | None = None) -> Config:
         weekly_since_days=int(weekly.get("since_days", 7)),
         weekly_min_score=int(weekly.get("min_score", 6)),
         weekly_max_posts=_optional_cap(weekly.get("max_posts")),
-        weekly_llm_provider=str(weekly_llm.get("provider", "anthropic")),
+        weekly_llm_provider=_provider(weekly_llm, "weekly.llm"),
         weekly_llm_model=str(weekly_llm.get("model", "claude-sonnet-5-5")),
         weekly_llm_fallback_models=[str(m) for m in (weekly_llm.get("fallback_models") or [])],
         weekly_batch_enabled=bool(weekly_batch.get("enabled", False)),
@@ -177,7 +193,6 @@ def load_config(config_path: Path | None = None) -> Config:
         seen_db_path=PROJECT_ROOT / str(storage.get("seen_db", "data/seen.db")),
         wiki_github_repo=str(wiki.get("github_repo", "")),
         wiki_vault_raw_dir=Path(str(wiki.get("vault_raw_dir", "D:/Obsidian_Vault/Dongsoo/raw"))),
-        gemini_api_key=os.environ.get("GEMINI_API_KEY", ""),
         anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
         ncbi_api_key=os.environ.get("NCBI_API_KEY", ""),
         ncbi_email=os.environ.get("NCBI_EMAIL", "dosoyang@korea.ac.kr"),
