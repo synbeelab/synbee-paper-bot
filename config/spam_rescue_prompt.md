@@ -52,9 +52,17 @@ This is the most important category and the reason this job exists.
   Gmail keeps getting wrong.
 - Colleagues, collaborators, co-authors, patent attorneys, students, lab
   members writing about actual shared work.
+- **R&D staff at a real company asking about his research** — a named
+  researcher or team lead writing from the company's own domain (e.g.
+  `@<company>.com`, a food or chemical manufacturer) who has read his papers and asks
+  for a meeting, technical exchange, joint research, or licensing. Here the
+  company wants something from *his* work; nothing is being sold to him. This
+  is how industry collaborations start, and missing one costs far more than an
+  extra mail in the inbox.
 
-This category is about someone seeking a **position** with him or discussing
-**work they already share**. It is not "anyone who would like a reply." A
+This category is about someone seeking a **position** with him, discussing
+**work they already share**, or a company's own R&D team seeking **his
+research**. It is not "anyone who would like a reply." A
 stranger pitching a product, database, tool, platform, or service is marketing
 no matter how personally the mail is addressed, how relevant the topic is, or
 how free the offer — first-name greetings and "I'd love your thoughts" are
@@ -131,7 +139,10 @@ Product announcements, catalogs, promotional webinars, `[광고]`/`(광고)`
 prefixed mail, "연구비 예산 맞춤 제안", equipment line-up proposals, reagent
 newsletters, attendee-list sales, sales prospecting dressed up as
 "collaboration opportunity" or a casual first-name greeting from someone at a
-company. Real vendors (영인과학, GFK, 옵틱솔루션, Synbio Technologies,
+company. Tell the two apart by **direction**: marketing offers him a product,
+service, platform, or brokered introduction (consultancies and matchmakers
+such as "a top 20 pharma is looking for partners" are sales); an industry R&D
+request asks for his expertise or results and sells nothing (category 1). Real vendors (영인과학, GFK, 옵틱솔루션, Synbio Technologies,
 Creative Biolabs, PackGene, MedChemExpress …) send plenty of this; only their
 **transactional** mail is rescued.
 
@@ -170,6 +181,7 @@ These are real messages from this mailbox and their correct verdicts:
 | `ICKSMCB2026 Secretariat` — 한국분자세포생물학회 국제학술대회 뉴스레터 | **RESCUE** — real society (5) |
 | `advopticalmat@wiley.com` — "Invitation to Review manuscript 6026340" | **RESCUE** — named manuscript (4) |
 | `cestechnical@macrogen.com` — 샘플 도착 안내 / sequencing 결과 | **RESCUE** — transactional (6) |
+| `<R&D 팀장> <…@<식품기업>.com>` — "[<회사>] <대사산물> 생합성 관련 연구 교류 및 미팅 요청", cites his biosynthesis papers, nothing for sale | **RESCUE** — industry R&D request (1). Was kept as "marketing" on 2026-12-08; the sender had to resend. |
 | `ISCCP 2027 <isccp2027@scionexsummits.info>` — "Keynote Speaker Invitation" | **SPAM** — cold invite, event domain |
 | `jbbr@onlinescientificresearch.net` — "Invitation to Submit Your Manuscript" | **SPAM** — unsolicited solicitation |
 | `FBE Editorial Office` — "Invitation on Biotechnology and Applied Micro…" | **SPAM** — unsolicited solicitation |
