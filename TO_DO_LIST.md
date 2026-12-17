@@ -122,22 +122,9 @@ python -c "from synbee_bot.storage import SeenDB; from pathlib import Path; db =
 
 ### 3. 비용 점검
 
-https://aistudio.google.com/apikey → 좌측 **Usage** 메뉴에서 지난 30일 호출량 확인.
-- 무료 티어 운영 중: <50% 사용이면 안전. 90% 초과 시 빌링 활성화 검토
-- Tier 1 운영 중: $1 이하면 정상
-
-### 4. (선택) Sonnet 4.6 vs Gemini 회귀 비교
-
-품질 회귀 모니터링용. 같은 키워드 셋으로 두 모델 결과 비교:
-
-```yaml
-# config\config.yml 임시 변경
-llm_filter:
-  provider: "anthropic"
-  model: "claude-sonnet-4-6"
-```
-
-테스트 후 원상복구. 운영용은 Gemini 유지 (가성비).
+https://platform.claude.com/ → **Usage**에서 지난 30일 비용 확인.
+- 기준선(2026-12-10~17 실측): 약 $4.9/주 ≈ $21/월 (daily ~$3.1, 스팸 구제 ~$1.1, weekly ~$0.7)
+- 주 $10을 넘으면 daily 수집량 급증·캐시 적중률 저하(로그의 cache read 비율)부터 확인
 
 ---
 
@@ -158,9 +145,10 @@ llm_filter:
 
 | 메시지 | 처치 |
 |---|---|
-| `[gemini] DAILY QUOTA EXHAUSTED` | Gemini quota 소진. KST 자정 후 회복 or [billing 활성화](https://aistudio.google.com/apikey) |
-| `[gemini] server overload` | 일시적 503. fallback 체인이 처리 — 다음 실행 정상화 |
-| `[gemini] error ... 401` or `403` | API 키 문제. `.env` + GitHub Secret `GEMINI_API_KEY` 점검 |
+| `[claude:...] HTTP 529` / `HTTP 500` | 일시적 과부하. fallback 체인이 처리 — 실패 편은 seen 처리 안 돼 다음 실행에서 재시도 |
+| `[claude:...] HTTP 429` | rate limit. 다음 실행 정상화; 반복되면 [Limits](https://platform.claude.com/) 확인 |
+| `[claude:...] HTTP 401` / `403` | API 키 문제. `.env` + GitHub Secret `ANTHROPIC_API_KEY` 점검 |
+| `[claude:...] HTTP 400 ... credit balance` | 크레딧 소진. platform.claude.com → Billing |
 | `not_in_channel` | 봇이 채널에 없음. Slack에서 `/invite @SynBEE Paper Bot` |
 
 ### 같은 논문이 매일 다시 푸시됨
@@ -201,7 +189,7 @@ Issue가 보이지 않으면 라벨이 잘못 붙은 것. GitHub 웹에서 수�
 | https://github.com/synbeelab/synbee-paper-bot/actions | cron 실행 로그 |
 | https://github.com/synbeelab/synbee-paper-bot/issues?q=label%3Awiki-queue+is%3Aopen | 미처리 wiki 큐 |
 | https://github.com/synbeelab/synbee-paper-bot/issues?q=label%3Awiki-queue+is%3Aclosed | 처리 완료 (참고용) |
-| https://aistudio.google.com/apikey | Gemini API 사용량·키 관리 |
+| https://platform.claude.com/ | Claude API 사용량·키 관리 |
 | https://api.slack.com/apps | Slack App 설정 |
 | [SETUP.md](SETUP.md) | 전체 셋업 가이드 |
 | [config/keywords.yml](config/keywords.yml) | 키워드 튜닝 |
