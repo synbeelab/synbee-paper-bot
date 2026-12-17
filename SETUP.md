@@ -10,7 +10,7 @@
   - ❌ Microsoft Store의 Python 스텁 사용 금지
   - ❌ Python Install Manager (PyMan) MSIX 배포 비권장
 - **Slack 워크스페이스 admin 권한** (앱 설치 가능해야 함)
-- **Google AI Studio 계정** → Gemini API 키
+- **Claude Console 계정** → Anthropic API 키
 - (선택) **NCBI 계정** → API 키 (rate limit 3→10 req/sec)
 - **Windows 11 + PowerShell** 환경 가정 (다른 OS는 명령만 변경)
 
@@ -123,66 +123,28 @@ python -c "import yaml, slack_sdk, slack_bolt, google.generativeai, requests, fe
 
 ---
 
-## 2. Gemini API 키
+## 2. Anthropic API 키
 
-1. https://aistudio.google.com/apikey 접속 → Google 계정 로그인
-2. **Create API key** → "Create API key in new project" 권장
-3. 발급된 키를 `.env`의 `GEMINI_API_KEY=` 뒤에 붙여넣음:
-   ```powershell
-   notepad .env
-   ```
-
-**무료 티어 한도** (2026-05 기준 — 모델별 분리됨, 주의):
-
-| 모델 | RPM | RPD (일) |
-|---|---|---|
-| Gemini 2.5 Flash | 10 | **250** ← 권장 |
-| Gemini 2.5 Flash-Lite | 15 | **20** (매우 적음, 18편/일이면 사실상 부족) |
-| Gemini 2.5 Pro | 5 | 50 |
-
-→ `config\config.yml`에서 `model: "gemini-2.5-flash"` 사용 권장.
-   18편/일 운영이면 free tier로 충분.
-
-**Fallback 체인** (`config\config.yml`에 기본 설정됨):
+1. https://platform.claude.com 에 로그인 → **API Keys** → 새 키 발급
+2. 발급된 키를 `.env`의 `ANTHROPIC_API_KEY=` 뒤에 붙여넣음 (GitHub Actions는 §6.2 secret)
+3. 모델은 `config\config.yml.example` 기본값 그대로 쓴다:
 
 ```yaml
 llm_filter:
-  model: "gemini-2.5-flash"          # primary
+  provider: "anthropic"              # 유일한 지원값 (Gemini 경로는 2026-12-17 제거)
+  model: "claude-sonnet-5-5"         # primary
   fallback_models:
-    - "gemini-2.5-flash-lite"        # primary 503/quota 시 자동 전환
+    - "claude-sonnet-5"              # primary가 오류로 끝나면 자동 전환
 ```
 
-primary가 503/quota/SDK 에러면 자동으로 Flash-Lite로 fallback. 추가 설정 불필요.
+`provider`에 다른 값(예: 예전 로컬 설정의 `"gemini"`)이 남아 있으면 config 로드 단계에서
+바로 오류로 멈춘다 — 조용히 전 논문이 오류 판정으로 빠지는 것을 막기 위해서다.
 
-**더 안정적으로 가려면 Tier 1 빌링 활성화**:
-
-1. https://aistudio.google.com/apikey → 좌측 **Billing**
-2. **Set up Billing** → Google Cloud 결제 계정 연결
-3. 카드 등록만 하면 자동으로 Tier 1 적용
-
-| 항목 | Free Tier | Tier 1 (Billing on) |
-|---|---|---|
-| Flash 2.5 RPD | 250 | 무제한 (실질) |
-| Flash-Lite RPD | 20 | 무제한 (실질) |
-| Pro 2.5 RPD | 50 | 무제한 (실질) |
-| 월 비용 (18편/일 운영 시) | $0 | **~$0.05** |
-
-빌링 켜도 사용한 만큼만 청구됩니다 — 월 5센트 정도. 226편 백필도 가능.
-
-검증:
+키 검증:
 
 ```powershell
-python -c "import os; from dotenv import load_dotenv; load_dotenv(); from google import genai; client = genai.Client(api_key=os.environ['GEMINI_API_KEY']); resp = client.models.generate_content(model='gemini-2.5-flash', contents='say ok'); print(resp.text)"
+python -c "import anthropic; r = anthropic.Anthropic().messages.create(model='claude-sonnet-5-5', max_tokens=64, messages=[{'role':'user','content':'say ok'}]); print(r.content[-1].text)"
 ```
-
-`ok` 비슷한 응답 나오면 API 연결 정상.
-
-> ⚠️ Client를 반드시 변수에 할당하고 사용하세요.
-> `genai.Client(...).models.generate_content(...)`처럼 체이닝하면
-> `RuntimeError: Cannot send a request, as the client has been closed`
-> 발생 (google-genai 2.0+의 GC 이슈).
-
----
 
 ## 3. Slack App 생성
 
@@ -324,14 +286,13 @@ GitHub repo → **Settings → Secrets and variables → Actions → New reposit
 | Secret 이름 | 값 |
 |---|---|
 | `SLACK_BOT_TOKEN` | `.env`의 `xoxb-…` |
-| `GEMINI_API_KEY` | Gemini API 키 |
 | `SLACK_DAILY_CHANNEL` | `C0XXXXXXXX` (#papers-daily) |
 | `SLACK_PRIORITY_CHANNEL` | (선택) |
 | `SLACK_TEST_CHANNEL` | `C0XXXXXXXX` (#papers-test) |
 | `USE_TEST_CHANNEL` | `true` (1~2주 후 `false`) |
 | `NCBI_API_KEY` | (선택) |
 | `NCBI_EMAIL` | `dosoyang@korea.ac.kr` |
-| `ANTHROPIC_API_KEY` | (선택, 비교 검증용) |
+| `ANTHROPIC_API_KEY` | Claude API 키 (Stage 2 필터·스팸 판정) |
 
 ### 6.3 수동 트리거로 첫 실행
 
@@ -462,19 +423,14 @@ slack:
 | 매일 hit 수가 0~1편 | 키워드/저널 너무 좁음. `python scripts\sanity_check.py --windows 7 30 365`로 분포 확인 후 보강. |
 | 매일 hit 수가 200편+ | 너무 넓음. exclude 강화 또는 저널 티어 좁힘. |
 
-### 8.6 LLM (Gemini)
+### 8.6 LLM (Claude)
 
-| 증상 | 원인·해결 |
+| 증상 | 원인 / 해결 |
 |---|---|
-| `429 RESOURCE_EXHAUSTED` / `quota exceeded` | 무료 티어 일 할당량 초과. **Flash-Lite는 free tier가 20 RPD뿐**이라 빈번. `config\config.yml`에서 `model: "gemini-2.5-flash"`로 변경 (250 RPD)하거나 Google AI Studio → Billing 연결 (Tier 1으로 100배 ↑). 이미 소진됐으면 KST 다음날 자정 이후 reset. |
-| `503 UNAVAILABLE` / `high demand` | Google 측 서버 일시 과부하. 봇은 자동 재시도 (10s/30s/60s) → 실패 시 `fallback_models`로 자동 전환. 보통 5~30분 내 회복. |
-| `500 INTERNAL` / `504 DEADLINE_EXCEEDED` | 위와 동일 — transient. 자동 재시도 + fallback. |
-| `Cannot send a request, as the client has been closed` | google-genai 2.0+ Client lifecycle 이슈. **체이닝 금지** (`Client(...).models.generate_content(...)`). 변수에 할당 후 사용. (filter.py는 이미 처리됨) |
-| `Model usage:` 라인이 fallback 모델만 기록 | primary가 항상 실패 중. stderr 메시지로 원인 확인 (대부분 quota 또는 transient 503). |
-| `Verdict distribution: {'NO/score=0': N}` 만 출력 | 모든 호출이 silently 실패 중. stderr의 `[gemini] error` 메시지 확인. 보통 quota 또는 API 키 오류. |
-| 한 편당 LLM 응답이 5초+ | `config.yml`의 `parallel_requests` 4 → 8로 증가. |
-| Stage 2 결과가 모두 `verdict: NO` | `filter_prompt.md`가 너무 엄격. 기준 완화 또는 `min_score` 6 → 5로 조정. |
-| JSON parse 실패 다발 | Gemini가 코드 블록으로 감싸 응답 중. `filter.py`의 정규식이 처리 중이지만 빈도 높으면 모델을 Flash → Flash-Lite로 변경 (Lite가 JSON 출력 더 안정적). |
+| `ANTHROPIC_API_KEY missing — skipping LLM filter.` | 키 미설정. `.env` 또는 GitHub secret 확인. |
+| `ValueError: llm_filter.provider='gemini' is not supported` | 2026-12 이전에 만든 로컬 `config/config.yml`. `config.yml.example`을 다시 복사하거나 provider/model을 Claude로 바꾼다. |
+| `Verdict distribution: {'NO/score=0': N}` 만 출력 | 모든 호출이 실패 중. stderr의 `[claude:<model>] failed` 메시지 확인. 보통 키·크레딧 문제. |
+| `LLM tokens — ... cached 0%` (daily 필터) | 루브릭 캐시가 안 맞는 중. `filter_prompt.md` 앞부분이 매 호출 바뀌는지 확인 (스팸 판정의 0%는 정상 — 캐시 블록이 없다). |
 
 ### 6.7 GitHub Actions
 
@@ -588,7 +544,7 @@ Settings → Secrets and variables → Actions → New repository secret
 | `GMAIL_CLIENT_ID` | 9-B.1에서 복사 |
 | `GMAIL_CLIENT_SECRET` | 9-B.1에서 복사 |
 | `GMAIL_REFRESH_TOKEN` | 9-B.2 출력값 |
-| `GEMINI_API_KEY` | (이미 등록되어 있음 — 공유) |
+| `ANTHROPIC_API_KEY` | (이미 등록되어 있음 — 공유) |
 
 ### 9-B.4 첫 실행은 반드시 dry-run
 
@@ -629,7 +585,6 @@ KEEP   contact@ccsend.com   Distinguished Speaker...  | predatory: 약탈적 학
 ## 10. 다음 단계
 
 - [ ] **Pipeline B 시작** — `D:\AI_Projects\synbee-pdf-bot\` 별도 repo로 PDF 심층 요약 봇 구축. `DIRECTION.md` 참조.
-- [ ] 월 1회 Sonnet 4.6 vs Gemini 비교 회귀 테스트 (`ANTHROPIC_API_KEY` 활용)
 - [ ] 키워드/저널 튜닝 자동화 — `scripts/tune.py` 작성
 
 ---

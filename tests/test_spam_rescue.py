@@ -1,6 +1,6 @@
 """Spam-rescue decision logic — the part that decides what moves and what stays.
 
-The Gmail and Gemini calls are I/O and are not exercised here; everything that
+The Gmail and Claude calls are I/O and are not exercised here; everything that
 can silently mis-file a message is.
 """
 from __future__ import annotations

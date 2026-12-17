@@ -42,11 +42,10 @@ from synbee_bot.crossref import SOURCE_NAME as TOC_SOURCE  # noqa: E402
 from synbee_bot.crossref import fetch_toc_sweep, load_toc_config  # noqa: E402
 from synbee_bot.dedup import drop_known_dois, drop_known_titles, merge_by_doi  # noqa: E402
 from synbee_bot.filter import filter_batch, load_prompt, usage_report  # noqa: E402
-from synbee_bot import claude_batch, gemini_batch  # noqa: E402
+from synbee_bot import claude_batch  # noqa: E402
 
 # Provider → offline batch filter (same model and prompt, half price).
 BATCH_FILTERS = {
-    "gemini": gemini_batch.filter_batch_offline,
     "anthropic": claude_batch.filter_batch_offline,
 }
 from synbee_bot.models import Paper, Verdict  # noqa: E402
@@ -245,7 +244,7 @@ def main() -> int:
 
     if cfg.llm_enabled and not args.no_llm:
         provider = cfg.weekly_llm_provider
-        api_key = cfg.anthropic_api_key if provider == "anthropic" else cfg.gemini_api_key
+        api_key = cfg.anthropic_api_key
         if not api_key:
             _log(f"⚠️  API key for provider '{provider}' missing — skipping LLM filter.")
             results = [(p, Verdict("YES", None, 5, "(no LLM filter)")) for p in new_papers]

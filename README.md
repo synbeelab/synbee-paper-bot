@@ -9,7 +9,7 @@
 ```
 [Stage 1 — collect]              [1.5 — shape]        [Stage 2 — filter]      [Deliver]
 PubMed (journals + keywords)   ─┐
-bioRxiv (keywords)              │   비논문 제거        gemini-2.5-flash   ─►  Slack
+bioRxiv (keywords)              │   비논문 제거        claude-sonnet-5-5  ─►  Slack
 arXiv q-bio (optional)          ├─► abstract 백필  ─►  (yes/no + score)       #papers-daily
 RSS (top-tier journals)         │   (Europe PMC)       주간은 Batch API
 Crossref ToC (full issue)      ─┘                      (반값, 같은 판정)
@@ -39,13 +39,13 @@ synbee-paper-bot/
 │   ├── crossref.py               # Crossref 전수 ToC 스윕 (키워드 게이트 없음)
 │   ├── prefilter.py              # 정정·철회·권두자료 제거 (LLM 앞단, 유일한 사전 드롭)
 │   ├── abstracts.py              # Europe PMC abstract 백필 (Crossref가 안 주는 59%)
-│   ├── filter.py                 # Gemini / Anthropic 필터 (Stage 2)
-│   ├── gemini_batch.py           # Batch API 경로 — 같은 판정, 반값 (주간 전용)
+│   ├── filter.py                 # Claude 필터 (Stage 2)
+│   ├── claude_batch.py           # Batch API 경로 — 같은 판정, 반값 (주간 전용)
 │   ├── slack_dispatch.py         # Block Kit 메시지 빌더
 │   ├── storage.py                # SQLite seen.db + wiki_queue
 │   └── spam_rescue/              # Gmail 스팸함 구제 (독립 서브패키지)
 │       ├── gmail.py              #   Gmail REST 클라이언트 (refresh token)
-│       ├── classify.py           #   Gemini 스팸/정상 판정
+│       ├── classify.py           #   Claude 스팸/정상 판정
 │       ├── rescue.py             #   판정 → 라벨 조작 + 안전장치
 │       └── applicant.py          #   받은편지함 지원자 문의 → 거절 답장 초안
 ├── scripts/
@@ -90,7 +90,7 @@ py scripts\sanity_check.py --windows 1 7 30
 # 3. 데이터 경로 스모크 테스트 (LLM·Slack 모두 건너뜀)
 py scripts\run_daily.py --dry-run --no-llm --no-slack --since-days 1 --limit 5
 
-# 4. .env에 GEMINI_API_KEY + SLACK_BOT_TOKEN 채운 뒤 LLM 필터까지
+# 4. .env에 ANTHROPIC_API_KEY + SLACK_BOT_TOKEN 채운 뒤 LLM 필터까지
 py scripts\run_daily.py --dry-run --since-days 1
 
 # 5. 정식 — 테스트 채널로 푸시
@@ -105,7 +105,7 @@ py scripts\run_daily.py --since-days 1
 2. **`config/keywords.yml`** — SynBEE Lab 3대 미션별 키워드 그룹 + auxiliary + exclude.
    PubMed의 `[tiab]` 필드로 매핑. Mission 키워드는 OR로 묶임.
 
-3. **`config/filter_prompt.md`** — Stage 2에서 Gemini Flash-Lite가 사용하는 판정
+3. **`config/filter_prompt.md`** — Stage 2에서 Claude가 사용하는 판정
    프롬프트. JSON 출력 (verdict / mission / score / one_liner).
 
 4. **`config/config.yml`** — `.example` 복사 후 Slack 토큰·채널 ID·LLM provider 등을 채움.
@@ -119,53 +119,38 @@ py scripts\run_daily.py --since-days 1
 | 주 1회 | 누락 사례에서 키워드/저널 보강 |
 | 월 1회 | `filter_prompt.md` 규칙 보강 |
 
-## Stage 2 LLM — 실측 비용과 절감 (2026-08-30)
+## Stage 2 LLM — 실측 비용 (Claude, 2026-12-10~17)
 
-운영 모델은 **gemini-2.5-flash**. 실제 논문 30편으로 잰 콜당 토큰:
+2026-12-10에 Gemini(gemini-2.5-flash)에서 **claude-sonnet-5-5**로 전환했다(PR #33).
+Gemini 코드는 1주 점검 뒤 제거했다. 판정 규칙(`filter_prompt.md`)과 fallback 체인
+(`claude-sonnet-5`), 누락 보장은 그대로다.
 
-| 항목 | 토큰/콜 | 단가 | 비용/콜 |
-|---|---:|---:|---:|
-| prompt | 1,356 (그중 351만 캐시 히트) | $0.30/M | $0.00031 |
-| output (JSON) | 112 | $2.50/M | $0.00028 |
-| **thinking** | **1,384** | $2.50/M | **$0.00346** |
-| | | | **$0.00405** |
+첫 1주 실행 로그(`LLM tokens —` 줄)로 잰 값 (단가: 입력 $2/M, 캐시 읽기 $0.10/M,
+캐시 쓰기 $2.50/M, 출력 $10/M, 배치 50%):
 
-호출량은 주간 스윕이 848편/주, 일간이 4~19편/일 → **월 ~4,350콜 ≈ $17.6/월**.
-**thinking이 그중 85.4%**다.
+| 잡 | 콜/주 | prompt/콜 | 캐시 적중 | output(thinking 포함)/콜 | 비용/주 |
+|---|---:|---:|---:|---:|---:|
+| daily 필터 | 503 | ~12.2k | 82~94% | ~215 | ~$3.1 |
+| weekly 필터 (Batch) | ~49 | ~12.2k | — | ~215 | ~$0.7 (추정) |
+| 스팸 판정·지원자 분류 | 127 | ~4.0k | 0% | ~100 | ~$1.1 |
+| **합계** | | | | | **~$4.9/주 ≈ $21/월** |
 
-### thinking을 줄이는 안이 왜 전부 기각됐나
+- 필터 프롬프트의 고정 앞부분(루브릭)을 캐시 블록으로 분리해 반복 호출은 캐시
+  단가로 읽는다(`claude_llm.split_cacheable`).
+- 스팸 판정은 캐시 prefix가 없어 적중 0%다. 캐시를 붙여도 절감은 주 ~$0.8 수준이다.
+- weekly 배치 경로는 토큰 줄을 찍지 않으므로(인터랙티브 경로만 집계) 위 값은 편수
+  × daily 단가 × 50%로 추정했다.
 
-같은 30편에 thinking budget만 바꿔 재봤다.
+### Batch API (주간 전용)
 
-| 설정 | thinking/콜 | min_score 6 통과 | 결과 |
-|---|---:|---:|---|
-| dynamic (현재) | 1,384 | 5 | 기준 |
-| budget=0 | 0 | 1 | **YES 4편 유실** |
-| budget=512 | 452 | 5 | 일치 |
-| budget=1024 | 841 | 5 | 1편 유실 + 1편 신규 |
-| budget=2048 | 1,487 | 4 | 1편 유실 |
+같은 모델·같은 프롬프트·같은 effort를 50% 단가로 돌린다. 판정이 근사해지는 게
+아니라 동일한 계산이므로 누락 위험이 정의상 0이고, 대가는 지연시간뿐이다.
+deadline 안에 안 끝나면 job을 취소하고 남은 논문을 기존 인터랙티브 경로로 돌리므로
+최악의 경우가 "지금과 동일"이지 미배달이 아니다 (`synbee_bot/claude_batch.py`,
+`weekly.llm.batch`). 2026-12-12 첫 실행: **3.1분에 완료, 49/49 판정 회수**.
 
-budget=2048은 dynamic보다 **더** 생각하고도 1편을 놓쳤다. 즉 이 필터에는
-설정과 무관한 고유 변동성이 경계선 논문 5편당 1편 수준으로 있고, 그래서
-budget=512의 "완전 일치"도 노이즈와 구분되지 않는다. 절감액($10/월)보다
-그것을 증명하는 리플레이 게이트가 더 비싸므로 thinking은 손대지 않는다.
-
-### 대신 하는 것 — Batch API
-
-같은 모델·같은 프롬프트·같은(설정하지 않은, 즉 dynamic) thinking을 정확히
-반값에 돌린다. 판정이 근사해지는 게 아니라 동일한 계산이므로 누락 위험이
-정의상 0이고, 대가는 지연시간뿐이다. 주간 스윕이 전체 콜의 90%라 거기만 켜서
-**월 $17.6 → $9.7 (−45%)**. deadline 안에 안 끝나면 job을 취소하고 남은 논문을
-기존 인터랙티브 경로로 돌리므로 최악의 경우가 "지금과 동일"이지 미배달이 아니다
-(`synbee_bot/gemini_batch.py`, `weekly.llm.batch`).
-
-2026-08-30 실호출 검증(논문 5편): **7.1분에 완료, 5/5 판정 회수**, 편당 thinking
-1,832 토큰 — 인터랙티브(1,384)와 같은 수준이다. 즉 배치는 thinking을 깎지 않는다.
-848편 배치의 소요시간은 아직 안 재봤고, 런 로그의 `batch succeeded in N min`을
-보고 `deadline_minutes`(기본 90)를 조정하면 된다.
-
-결과 매핑은 순서가 아니라 **요청마다 붙인 key**로 한다. Batch API는 응답 순서를
-보장하지 않고, 엉뚱한 논문에 붙은 판정은 어떤 과금보다 나쁜 버그다.
+결과 매핑은 순서가 아니라 **요청마다 붙인 `custom_id`**로 한다. Batch API는 응답
+순서를 보장하지 않고, 엉뚱한 논문에 붙은 판정은 어떤 과금보다 나쁜 버그다.
 
 ## Gmail 스팸함 구제 봇
 
@@ -181,7 +166,7 @@ py scripts\run_spam_rescue.py              # 적용
 
 셋업(Google OAuth 클라이언트 + refresh token 발급)과 안전장치 설명은
 [SETUP.md §9-B](SETUP.md) 참고. 별도 repo로 분리하지 않은 이유는
-`GEMINI_API_KEY`를 공유하고, 매일 도는 `daily.yml` 덕분에 repo가 계속 활성
+`ANTHROPIC_API_KEY`를 공유하고, 매일 도는 `daily.yml` 덕분에 repo가 계속 활성
 상태라 GitHub의 **60일 무활동 자동 비활성화**에 걸리지 않기 때문이다.
 
 ### 지원자 거절 초안
@@ -200,7 +185,6 @@ py scripts\run_spam_rescue.py              # 적용
 
 ## 다음 단계
 
-- [ ] PaperBee fork — Gemini adapter 패치
 - [ ] 메인 실행 스크립트 (`scripts/run_daily.py`) — Stage 1+2 통합
 - [ ] Slack Block Kit 메시지 빌더 + "위키에 정리" 버튼
 - [ ] GitHub Actions cron 워크플로우

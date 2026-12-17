@@ -4,7 +4,7 @@ SynBEE Paper Bot — daily run.
 End-to-end:
   1. Collect from PubMed + bioRxiv + RSS
   2. Dedup against seen.db
-  3. Stage 2 LLM filter (Gemini Flash-Lite by default)
+  3. Stage 2 LLM filter (Claude)
   4. Push papers passing min_score threshold to Slack
 
 Usage:
@@ -252,15 +252,11 @@ def main() -> int:
 
     # ----- Stage 2: LLM filter -----
     if cfg.llm_enabled and not args.no_llm:
-        if cfg.llm_provider == "gemini" and not cfg.gemini_api_key:
-            _human_log("⚠️  GEMINI_API_KEY missing — skipping LLM filter.")
-            results = [(p, Verdict("YES", None, 5, "(no LLM filter)")) for p in new_papers]
-        elif cfg.llm_provider == "anthropic" and not cfg.anthropic_api_key:
+        if not cfg.anthropic_api_key:
             _human_log("⚠️  ANTHROPIC_API_KEY missing — skipping LLM filter.")
             results = [(p, Verdict("YES", None, 5, "(no LLM filter)")) for p in new_papers]
         else:
-            api_key = (cfg.gemini_api_key if cfg.llm_provider == "gemini"
-                       else cfg.anthropic_api_key)
+            api_key = cfg.anthropic_api_key
             prompt = load_prompt(cfg.llm_prompt_path)
             chain_str = " → ".join([cfg.llm_model] + cfg.llm_fallback_models)
             _human_log(f"LLM filter ({cfg.llm_provider}/{chain_str}) on {len(new_papers)} papers…")

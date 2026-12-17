@@ -29,7 +29,7 @@ sources:
 # --- Stage 2: LLM relevance filter ---
 llm_filter:
   enabled: true
-  provider: "anthropic"              # "anthropic" | "gemini"
+  provider: "anthropic"              # 유일한 지원값 (Gemini 경로는 2026-12-17 제거)
   model: "claude-sonnet-5-5"         # Primary. 2026-12-10 Gemini → Claude 전환.
                                      # 프롬프트 앞부분(루브릭)은 prompt caching으로
                                      # 캐시 읽기 단가(0.05x)로 들어간다 (claude_llm.py).
@@ -121,22 +121,15 @@ weekly:
     model: "claude-sonnet-5-5"
     fallback_models:
       - "claude-sonnet-5"
-    # 아래 Batch 설명은 Gemini 시절 실측이다. Claude도 Message Batches API가
-    # 같은 모델·프롬프트를 50% 단가로 처리하며(claude_batch.py), 마감 초과 시
-    # 취소 후 인터랙티브로 넘기는 보장은 동일하다.
-    # Batch API — 같은 모델·같은 프롬프트·같은 thinking을 정확히 반값에 돌린다
-    # (입력 $0.30→$0.15/M, 출력+thinking $2.50→$1.25/M). 판정이 "비슷해지는" 게
-    # 아니라 동일한 계산이므로 누락 위험이 정의상 0이고, 대가는 지연시간뿐이다.
-    # 주간 다이제스트는 전체 LLM 호출의 90%를 차지하므로 여기만 켜도 -45%.
+    # Batch API (claude_batch.py) — 같은 모델·같은 프롬프트·같은 effort를 50% 단가로
+    # 돌린다. 판정이 "비슷해지는" 게 아니라 동일한 계산이므로 누락 위험이 정의상 0이고,
+    # 대가는 지연시간뿐이다.
     #
     # deadline_minutes 안에 안 끝나면 job을 취소하고 남은 논문을 기존 인터랙티브
     # 경로로 즉시 처리한다 → 최악의 경우가 "지금과 똑같음"이지 미배달이 아니다.
     #
-    # 2026-08-30 실호출 검증: 5편 배치가 7.1분에 완료(5/5 판정 회수). 지연의
-    # 대부분이 편수가 아니라 큐 스케줄링으로 보이지만 848편 배치는 아직 안 재봤다.
-    # 실제 소요시간은 런 로그("batch succeeded in N min")에 찍히니 첫 주 로그를
-    # 보고 조정할 것. 같은 검증에서 thinking 토큰이 편당 1,832로 인터랙티브
-    # (1,384)와 같은 수준 — 배치가 thinking을 깎지 않는다는 확인이다.
+    # 2026-12-12 Claude 첫 주간 실행: 배치가 3.1분에 끝나 49/49 판정 회수
+    # ("batch ended in N min" 로그). 90분 마감은 여유가 크다.
     batch:
       enabled: true
       deadline_minutes: 90

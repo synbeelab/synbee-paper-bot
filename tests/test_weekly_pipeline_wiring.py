@@ -39,8 +39,8 @@ def _cfg(db_path, **over):
         weekly_since_days = 7
         weekly_min_score = 6
         weekly_max_posts = None
-        weekly_llm_provider = "gemini"
-        weekly_llm_model = "gemini-2.5-flash"
+        weekly_llm_provider = "anthropic"
+        weekly_llm_model = "claude-sonnet-5-5"
         weekly_llm_fallback_models: list[str] = []
         weekly_batch_enabled = True
         weekly_batch_deadline_minutes = 1
@@ -51,8 +51,7 @@ def _cfg(db_path, **over):
         prefilter_non_articles = True
         abstract_backfill_enabled = True
         abstract_backfill_timeout = 5
-        gemini_api_key = "k"
-        anthropic_api_key = ""
+        anthropic_api_key = "k"
         max_since_days = 30
         seen_db_path = db_path
 
@@ -77,7 +76,7 @@ def test_corrections_never_reach_the_filter(tmp_path, monkeypatch):
 
     monkeypatch.setattr(rw, "backfill_abstracts",
                         lambda ps, **kw: ps)
-    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini",
+    monkeypatch.setitem(rw.BATCH_FILTERS, "anthropic",
                         lambda ps, **kw: ([], list(ps)))
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: judged.append([p.id for p in ps])
@@ -101,7 +100,7 @@ def test_backfill_runs_after_the_prefilter_and_before_the_filter(tmp_path, monke
         return ps
 
     monkeypatch.setattr(rw, "backfill_abstracts", fake_backfill)
-    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini", lambda ps, **kw: ([], list(ps)))
+    monkeypatch.setitem(rw.BATCH_FILTERS, "anthropic", lambda ps, **kw: ([], list(ps)))
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: order.append("filter")
                         or [(p, Verdict("NO", None, 1, "no")) for p in ps])
@@ -124,7 +123,7 @@ def test_batch_verdicts_are_kept_and_only_the_rest_go_interactive(tmp_path, monk
         return done, list(ps[1:])
 
     monkeypatch.setattr(rw, "backfill_abstracts", lambda ps, **kw: ps)
-    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini", fake_batch)
+    monkeypatch.setitem(rw.BATCH_FILTERS, "anthropic", fake_batch)
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: interactive.append([p.id for p in ps])
                         or [(p, Verdict("YES", 1, 7, "interactive")) for p in ps])
@@ -151,7 +150,7 @@ def test_batch_is_skipped_when_disabled(tmp_path, monkeypatch):
         return [], list(ps)
 
     monkeypatch.setattr(rw, "backfill_abstracts", lambda ps, **kw: ps)
-    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini", fake_batch)
+    monkeypatch.setitem(rw.BATCH_FILTERS, "anthropic", fake_batch)
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: [(p, Verdict("NO", None, 1, "no")) for p in ps])
     _wire(rw, monkeypatch, tmp_path / "seen.db", papers,
@@ -173,7 +172,6 @@ def test_anthropic_provider_uses_the_claude_batch(tmp_path, monkeypatch):
         return run
 
     monkeypatch.setattr(rw, "backfill_abstracts", lambda ps, **kw: ps)
-    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini", fake("gemini"))
     monkeypatch.setitem(rw.BATCH_FILTERS, "anthropic", fake("anthropic"))
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: [(p, Verdict("NO", None, 1, "no")) for p in ps])
@@ -196,13 +194,12 @@ def test_batch_is_skipped_for_a_provider_without_one(tmp_path, monkeypatch):
         return [], list(ps)
 
     monkeypatch.setattr(rw, "backfill_abstracts", lambda ps, **kw: ps)
-    monkeypatch.setitem(rw.BATCH_FILTERS, "gemini", fake_batch)
     monkeypatch.setitem(rw.BATCH_FILTERS, "anthropic", fake_batch)
     monkeypatch.setattr(rw, "filter_batch",
                         lambda ps, **kw: [(p, Verdict("NO", None, 1, "no")) for p in ps])
     _wire(rw, monkeypatch, tmp_path / "seen.db", papers,
           lambda: _cfg(tmp_path / "seen.db", weekly_llm_provider="ollama",
-                       gemini_api_key="k", anthropic_api_key="k"))
+                       anthropic_api_key="k"))
 
     rw.main()
     assert not called["batch"]
