@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 import statistics
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -246,10 +247,77 @@ def silent_feeds(
 
 
 # ---------------------------------------------------------------------------
+# Spam-rescue relay (2026-12-17)
+# ---------------------------------------------------------------------------
+#: spam-relay.yml dispatches spam-rescue every 20 minutes. Past this many minutes
+#: without a run, the chain is dead (a relay hand-over takes a minute or two).
+SPAM_STALL_MINUTES = 90
+#: Failed spam-rescue runs in 24 h before a human is told. One red run is a
+#: transient Gmail/API hiccup that the next run, 20 minutes later, retries.
+SPAM_MAX_FAILURES = 3
+
+
+@dataclass(frozen=True)
+class SpamRelayVerdict:
+    #: "ok" | "stalled" | "failing"
+    status: str
+    detail: str = ""
+    #: True when dispatching spam-relay.yml is a safe repair: no relay is
+    #: running or queued, so a new one cannot double the chain.
+    should_restart: bool = False
+
+
+def spam_relay_verdict(runs: Iterable[tuple[datetime, str | None]], *,
+                       relay_active: bool, now: datetime) -> SpamRelayVerdict:
+    """`runs` is (created_at, conclusion) for spam-rescue.yml runs."""
+    day = [(t, c) for t, c in runs if now - t <= timedelta(hours=24)]
+    count = f"최근 24시간 {len(day)}회 실행"
+    if not day:
+        return SpamRelayVerdict("stalled", "최근 24시간 실행 없음",
+                                should_restart=not relay_active)
+    idle = int((now - max(t for t, _ in day)).total_seconds() // 60)
+    if idle > SPAM_STALL_MINUTES:
+        return SpamRelayVerdict("stalled", f"마지막 실행 {idle}분 전, {count}",
+                                should_restart=not relay_active)
+    failures = sum(1 for _, c in day if c == "failure")
+    if failures >= SPAM_MAX_FAILURES:
+        return SpamRelayVerdict("failing", f"{count} 중 {failures}회 실패")
+    return SpamRelayVerdict("ok", count)
+
+
+# ---------------------------------------------------------------------------
+# Abstract backfill (2026-12-17)
+# ---------------------------------------------------------------------------
+_EPMC_ABANDONED = re.compile(r"Europe PMC failed \d+x in a row")
+_PUBMED_FAILED = "! PubMed abstract batch failed"
+_RECOVERED = re.compile(r"recovered (\d+) abstracts \((\d+) via PubMed\), (\d+) still title-only")
+
+
+def backfill_findings(log_text: str) -> tuple[list[str], list[str]]:
+    """(problems, notes) from one daily run's log.
+
+    Europe PMC alone failing is a note: PubMed covers it (abstracts.py). Both
+    failing is a problem: those papers are judged on their title alone today.
+    """
+    problems: list[str] = []
+    notes: list[str] = []
+    pubmed_failures = log_text.count(_PUBMED_FAILED)
+    recovered = _RECOVERED.findall(log_text)
+    via_pubmed = sum(int(m[1]) for m in recovered)
+    if pubmed_failures:
+        problems.append(
+            f"초록 백필: Europe PMC와 PubMed가 모두 실패 (PubMed {pubmed_failures}묶음) — "
+            "해당 논문은 오늘 제목만으로 판정됨. 재확인 큐가 다음 실행에서 다시 시도함")
+    elif _EPMC_ABANDONED.search(log_text):
+        notes.append(f"초록 백필: Europe PMC 장애 — PubMed로 대체해 {via_pubmed}편 복구")
+    return problems, notes
+
+
+# ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
 def render(report: Report, *, today: date) -> str:
-    lines = [f"🩺 *논문 파이프라인 watchdog* — {today.isoformat()}"]
+    lines = [f"🩺 *논문·스팸 봇 watchdog* — {today.isoformat()}"]
     if report.actions:
         lines.append("*자동 조치*")
         lines += [f"• {a}" for a in report.actions]
