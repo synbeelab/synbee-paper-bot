@@ -112,7 +112,7 @@ def recover_title_only(
     recovered = from_run + from_lookup
     log(f"Title-only re-check: {len(waiting)} waiting → {len(recovered)} now have "
         f"an abstract ({len(from_run)} from this run's sources, "
-        f"{len(from_lookup)} from Europe PMC), {len(expired)} aged out")
+        f"{len(from_lookup)} from Europe PMC/PubMed), {len(expired)} aged out")
     return recovered
 
 
