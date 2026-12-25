@@ -186,17 +186,23 @@ preprint_subjects:
 # RSS 보충 — PubMed 인덱싱 지연 회피용 (top-tier 즉시 모니터링)
 # ============================================================================
 
+# issn이 있는 피드는 RSS가 죽은 날 Crossref로 대체 수집한다 (2026-12-24 Springer Nature 장애).
 rss_feeds:
   - name: "Nature"
     url: "https://www.nature.com/nature.rss"
+    issn: "1476-4687"
   - name: "Nature Biotechnology"
     url: "https://www.nature.com/nbt.rss"
+    issn: "1546-1696"
   - name: "Nature Chemical Biology"
     url: "https://www.nature.com/nchembio.rss"
+    issn: "1552-4469"
   - name: "Nature Microbiology"
     url: "https://www.nature.com/nmicrobiol.rss"
+    issn: "2058-5276"
   - name: "Nature Methods"
     url: "https://www.nature.com/nmeth.rss"
+    issn: "1548-7105"
   # Science: 예전 URL(news_current)은 뉴스 피드였다 — 연구 논문은 하나도 안 들어왔다.
   # 현재 호 ToC + First Release로 교체 (2026-10-03).
   - name: "Science"

@@ -11,7 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Iterable
 
@@ -609,7 +609,7 @@ def fetch_from_rss(since_days: int) -> list[Paper]:
     feeds = journals_yaml.get("rss_feeds", []) or []
     cutoff = dt.datetime.now() - dt.timedelta(days=since_days)
     out: list[Paper] = []
-    broken: list[str] = []
+    broken: list[tuple[dict, str]] = []
     for feed in feeds:
         try:
             parsed = feedparser.parse(_download_feed(feed["url"]))
@@ -617,7 +617,7 @@ def fetch_from_rss(since_days: int) -> list[Paper]:
             # Skipping the feed keeps the other feeds flowing, but the run must
             # still be told, or this feed's papers vanish one day at a time.
             sys.stderr.write(f"  RSS error {feed['name']}: {e}\n")
-            broken.append(f"{feed.get('name', feed.get('url', '?'))}: {e}")
+            broken.append((feed, str(e)))
             continue
         problem = _dead_feed_reason(parsed)
         if problem:
@@ -625,7 +625,7 @@ def fetch_from_rss(since_days: int) -> list[Paper]:
             # as a feed with zero entries, which reads as "nothing published".
             # Metabolic Engineering's old ScienceDirect URL did exactly that.
             sys.stderr.write(f"  RSS dead feed {feed['name']}: {problem}\n")
-            broken.append(f"{feed.get('name', feed.get('url', '?'))}: {problem}")
+            broken.append((feed, problem))
             continue
         for entry in parsed.entries:
             pub = entry.get("published_parsed") or entry.get("updated_parsed")
@@ -650,8 +650,54 @@ def fetch_from_rss(since_days: int) -> list[Paper]:
                 published=pub_dt.isoformat() if pub_dt else None,
             ))
     if broken:
-        raise PartialSourceError("; ".join(broken), out)
+        stand_ins, reasons = _crossref_stand_in(broken, since_days)
+        # Still a failure even when every feed was covered: Crossref registers
+        # papers days late, so the watermark holds until the feeds recover.
+        raise PartialSourceError("; ".join(reasons), out + stand_ins)
     return out
+
+
+#: Crossref registers a paper 1-3 days after publication (see crossref.py).
+_CROSSREF_LAG_DAYS = 3
+
+
+def _crossref_stand_in(broken: list[tuple[dict, str]],
+                       since_days: int) -> tuple[list[Paper], list[str]]:
+    """Papers Crossref can supply for broken feeds, and one reason per feed.
+
+    2026-12-24/25: every Springer Nature host answered 503, taking all five
+    Nature feeds down at once while Crossref still listed their articles.
+    Only feeds with an `issn` in journals.yml have a stand-in. Once Crossref
+    itself fails, the remaining feeds skip it: its retries can take minutes per
+    journal, and the job that also delivers PubMed and bioRxiv has a time limit.
+    """
+    from . import crossref  # crossref imports this module
+
+    today = dt.date.today()
+    start = today - dt.timedelta(days=since_days + _CROSSREF_LAG_DAYS)
+    papers: list[Paper] = []
+    reasons: list[str] = []
+    crossref_error: str | None = None
+    for feed, problem in broken:
+        name = feed.get("name", feed.get("url", "?"))
+        reason = f"{name}: {problem}"
+        if feed.get("issn") and crossref_error is None:
+            try:
+                got = crossref.fetch_journal_window(
+                    feed["issn"], name, start.isoformat(), today.isoformat(), "created")
+            except Exception as e:
+                crossref_error = str(e)
+                sys.stderr.write(f"  ! Crossref stand-in failed for {name}: {e}\n")
+            else:
+                # source/journal stay the feed's: the watchdog counts papers per
+                # RSS feed, and dedup against later RSS copies goes by DOI.
+                papers.extend(replace(p, source="rss", journal=name) for p in got)
+                reason += f" → Crossref 대체 수집 {len(got)}편"
+                sys.stderr.write(f"  ↪ Crossref served {len(got)} papers for {name}\n")
+        reasons.append(reason)
+    if crossref_error is not None:
+        reasons.append(f"Crossref 대체 수집 실패: {crossref_error}")
+    return papers, reasons
 
 
 _FEED_UA = "synbee-paper-bot/1.0 (+https://github.com/synbeelab/synbee-paper-bot)"

@@ -154,7 +154,7 @@ def build_source_alert_blocks(failures: dict[str, str], date: str,
     digest is incomplete.
     """
     header = f"🚨 *논문 수집 실패* — {date}\n"
-    footer = ("\n\n_이 소스의 논문은 오늘 다이제스트에 포함되지 않았습니다. "
+    footer = ("\n\n_실패한 소스의 논문은 '대체 수집'으로 표시된 것만 오늘 판정에 포함됐습니다. "
               "해당 소스의 수집 기준일은 전진하지 않으므로, 다음 런이 빠진 기간을 다시 훑습니다._")
 
     items = sorted(failures.items())
