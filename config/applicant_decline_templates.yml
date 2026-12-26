@@ -82,4 +82,4 @@ templates:
 # Used only when the live Gmail signature cannot be read. Copied from his
 # sent mail on 2026-10-04 — update here if the Gmail signature changes.
 signature_fallback: |
-  <div dir="ltr"><b>Dr. Dongsoo Yang</b><div>Associate Professor</div><div>Department of Chemical and Biological Engineering</div><div>Korea University</div><div>Tel: +2-3290-4855</div><div>Web: <a href="https://yanglaboratory.com" target="_blank">https://yanglaboratory.com</a></div></div>
+  <div dir="ltr"><b>Dr. Dongsoo Yang</b><div>Associate Professor</div><div>Department of Chemical and Biological Engineering</div><div>Korea University</div><div>Tel: +82-2-3290-4855</div><div>Web: <a href="https://yanglaboratory.com" target="_blank">https://yanglaboratory.com</a></div></div>
